@@ -1286,6 +1286,108 @@ jkl012 Initial project structure
 
 ---
 
+### Task 4.6: Stage Changes by Hunk, Not by File
+
+Task 4.5 split a commit by picking whole files. On a real project you'll
+often make two unrelated changes **inside the same file** — a bug fix and a
+new feature, say — and still want each in its own commit. `git add -p` (short
+for `--patch`) walks you through each changed region one hunk at a time and
+asks whether to stage it. This is the tool Lecture 01 flags as the way to
+keep commits atomic when a single file has grown past one logical change.
+
+**Step 1: Make two unrelated changes in one file**
+
+Open `src/utils/logging.py` and add **both** of the following in the same
+save, to simulate the "I made two changes before I remembered to commit"
+situation this workflow is designed for.
+
+Near the top of the file, add a helper:
+
+```python
+def redact_secrets(record: dict, keys=("password", "token", "api_key")) -> dict:
+    """Return a shallow copy of record with sensitive keys masked."""
+    return {k: ("***" if k in keys else v) for k, v in record.items()}
+```
+
+And at the end of `configure_logging`, add:
+
+```python
+    structlog.contextvars.bind_contextvars(service="ml-inference-api")
+```
+
+These are two separate concerns and belong in two commits.
+
+**Step 2: Confirm Git sees two hunks**
+
+```bash
+git diff -- src/utils/logging.py
+```
+
+Git groups contiguous changed lines into a **hunk**. If your two additions
+are far enough apart, the diff shows two independent hunks — exactly what
+`git add -p` operates on.
+
+**Step 3: Stage only the first hunk**
+
+```bash
+git add -p src/utils/logging.py
+```
+
+Git prints the first hunk and prompts:
+
+```text
+Stage this hunk [y,n,q,a,d,s,e,?]?
+```
+
+The keys you need to know now:
+
+- `y` — stage this hunk
+- `n` — skip this hunk (leave it unstaged)
+- `s` — split the hunk into smaller pieces if Git bundled too much together
+- `e` — manually edit the hunk if `s` still can't carve it apart
+- `q` — quit immediately (earlier `y`/`n` answers are kept)
+- `?` — show the full list
+
+Press `y` on the `redact_secrets` hunk and `n` on the `bind_contextvars`
+hunk.
+
+**Step 4: Commit each change separately**
+
+```bash
+# Only the redact_secrets hunk is staged
+git diff --staged -- src/utils/logging.py
+# The bind_contextvars hunk is still in the working tree
+git diff -- src/utils/logging.py
+
+git commit -m "Add redact_secrets helper for structured logging
+
+Mask password/token/api_key values before they reach stdout, so
+credentials accidentally passed into log context don't end up in
+production log aggregators."
+
+# Now stage and commit the second hunk the normal way
+git add src/utils/logging.py
+git commit -m "Tag every log record with the service name
+
+Bind service=\"ml-inference-api\" in configure_logging so
+multi-service log pipelines can filter by source without parsing
+the message body."
+
+git log --oneline
+```
+
+**Checkpoint Questions:**
+
+- If you accidentally say `y` to a hunk you meant to skip, how do you
+  unstage just that hunk without touching the others? (Hint:
+  `git restore --staged --patch`.)
+- Why is a two-commit history worth the extra effort over one bundled
+  `git add src/utils/logging.py`? Think about `git log -p`, `git revert`,
+  and code review.
+- When would you reach for `s` (split) versus `e` (edit the hunk)?
+
+---
+
 ## Part 5: Working with Git History
 
 ### Task 5.1: Explore Your Commits
@@ -2007,6 +2109,7 @@ git init                    # Initialize repository
 git config                  # Configure Git
 git status                  # Check repository status
 git add                     # Stage changes
+git add -p <file>           # Stage changes one hunk at a time
 git commit                  # Create commit
 git log                     # View history
 git show                    # Show commit details
