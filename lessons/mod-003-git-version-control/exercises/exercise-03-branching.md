@@ -1660,6 +1660,145 @@ version and is what you'll see in older tutorials and Stack Overflow answers.
 
 ---
 
+### Task 7.7: Branches Are Pointers (A Peek Inside `.git/refs`)
+
+Reflection Question 7 at the bottom of this exercise asks you to think about
+what a branch *is* — a pointer, not a container. That's literal, not
+metaphorical. A branch is a single line of text on disk: the SHA of the
+commit it currently points at. Every branching operation you've practiced in
+this exercise — create, switch, rename, reset, delete — is a cheap edit to a
+file under `.git/refs/`.
+
+Seeing those files directly explains:
+
+- Why branching is fast — it's one file write, not a copy of history.
+- Why `git branch <name>` from Task 7.2 doesn't move HEAD — it writes a new
+  ref file without touching `HEAD` itself.
+- Why `git switch` is instant — no `.git/refs/heads/*` file is rewritten;
+  only `.git/HEAD` changes.
+- Why deleted branches are recoverable for ~90 days — the commits stay in
+  the object database; only the pointer is gone.
+
+**Instructions:**
+
+```bash
+# List branches as files. Slashes in branch names become real subdirectories.
+ls .git/refs/heads/
+
+# Each file contains exactly one SHA — the branch tip.
+cat .git/refs/heads/main
+git rev-parse main
+# These two outputs are identical. `git rev-parse` reads the same file,
+# but it works even when refs have been packed (see "packed refs" below).
+
+# Compare across branches:
+cat .git/refs/heads/feature/batch-inference
+git rev-parse feature/batch-inference
+
+# HEAD is a special ref that answers "which branch am I on?"
+cat .git/HEAD
+# Prints something like:  ref: refs/heads/main
+# When you're in detached HEAD (see Troubleshooting above), this holds a raw
+# SHA instead of a `ref:` line.
+
+# Switch branches and watch only HEAD change:
+git switch feature/batch-inference
+cat .git/HEAD
+# Now:  ref: refs/heads/feature/batch-inference
+
+git switch main
+cat .git/HEAD
+```
+
+The ref files under `.git/refs/heads/` did not change when you switched
+branches. Only `.git/HEAD` was rewritten. That one-line rewrite is what
+"switching branches" is at the file-system level.
+
+**Watch a branch move:**
+
+```bash
+# Create a branch and read its ref file.
+git branch feature/pointer-demo
+cat .git/refs/heads/feature/pointer-demo
+git rev-parse feature/pointer-demo
+# Same SHA. The branch is that file.
+
+# Make a commit on it. The ref file is rewritten to point at the new commit.
+git switch feature/pointer-demo
+git commit --allow-empty -m "demo: empty commit to move the branch ref"
+cat .git/refs/heads/feature/pointer-demo
+# The SHA changed. The old SHA is still in the object database and still
+# reachable from the reflog — the branch just points somewhere newer now.
+
+# Rewind the branch one commit. Watch the SHA change again.
+git reset --hard HEAD~1
+cat .git/refs/heads/feature/pointer-demo
+# The commit you reset past is still in the object database (recoverable via
+# `git reflog`, covered in Exercise 07) — only the pointer moved.
+```
+
+**Why "pointer, not container" matters:**
+
+- `git branch -d <name>` removes `.git/refs/heads/<name>`. The commits stay
+  in the object database until garbage collection, which is why reflog
+  recovery works.
+- `git branch -m old new` is a file rename inside `.git/refs/heads/`. No
+  commits move; no history is rewritten.
+- `git reset --hard <sha>` rewrites one line of the ref file. The commits
+  you reset past are still reachable via the reflog.
+- `git branch <name> <start-point>` from Task 7.2 writes a new ref file
+  containing the start-point's SHA. HEAD is untouched because HEAD was not
+  the file being written.
+- `git branch feature/custom-metrics` in Task 7.5 — before the
+  `git reset --hard HEAD~2` — pinned two commits to a name by writing one
+  ref file. That is what made the subsequent rewind safe: the commits were
+  reachable from *some* ref before the ref you were on moved.
+
+Every operation in this exercise is one of these cheap ref edits.
+
+**Note on packed refs:**
+
+On repositories that have run `git gc` or `git pack-refs` (or that were
+cloned recently — modern `git clone` may pack refs by default), the
+individual files under `.git/refs/heads/` may be absent, and their SHAs
+consolidated into `.git/packed-refs` instead. The branches still exist;
+they're just stored in one file rather than many. `git rev-parse <branch>`
+is the portable way to read a ref's SHA regardless of where it's stored:
+
+```bash
+# If `cat .git/refs/heads/main` reports "No such file or directory",
+# the refs are packed. Look here instead:
+cat .git/packed-refs | head
+
+# Either way, this works:
+git rev-parse main
+```
+
+**Cleanup:**
+
+```bash
+git switch main
+git branch -D feature/pointer-demo
+```
+
+**Checkpoint:**
+
+- Predict the output of `cat .git/refs/heads/main`, then run it and compare
+  against `git rev-parse main`. What do you notice? (If the first command
+  fails with "No such file or directory," your refs are packed — see above.)
+- After `git switch feature/batch-inference`, which single file inside
+  `.git/` changed? What did it change from and to?
+- Reconstruct Task 7.5 in terms of ref-file edits: describe, in order, what
+  `git branch feature/custom-metrics` and `git reset --hard HEAD~2` each do
+  to files under `.git/`. Why would reversing the order lose the commits?
+
+> Full reference: `git help gitrepository-layout` documents every file under
+> `.git/`, including `refs/heads/`, `HEAD`, and `packed-refs`. The
+> "Branches" chapter of the Pro Git book (git-scm.com/book, chapter 3) also
+> covers branches-as-pointers with the same conceptual framing.
+
+---
+
 ## Validation
 
 ### Validate Your Branch Work
@@ -1930,6 +2069,7 @@ Congratulations! You've completed Exercise 03. You learned:
 - ✅ Deleting merged and unmerged branches
 - ✅ Handling uncommitted changes when switching
 - ✅ Complete feature development workflow
+- ✅ Branches as pointers (what a branch really is on disk)
 
 ### Key Commands
 
@@ -1954,6 +2094,7 @@ git log A..B                     # Commits on B not on A
 git log --left-right A...B       # Commits unique to each side, labelled
 git show <ref>:<path>            # View a file at another ref (no files touched)
 git restore --source=<ref> -- <path>  # Copy one file from another ref into worktree
+git rev-parse <ref>              # Print the SHA a branch/ref points at
 git stash                        # Save uncommitted work
 ```
 
