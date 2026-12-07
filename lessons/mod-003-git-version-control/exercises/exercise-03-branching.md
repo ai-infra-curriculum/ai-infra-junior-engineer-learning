@@ -1799,6 +1799,113 @@ git branch -D feature/pointer-demo
 
 ---
 
+### Task 7.8: Check Out Two Branches at Once with `git worktree`
+
+Every example so far has assumed one working tree: one branch checked out
+at a time, with `git switch` swapping your files on disk. That model breaks
+down when long-running work on one branch collides with urgent work on
+another — a model training run on `feature/new-architecture` that you don't
+want to interrupt to review a PR on `main`, or a data-preprocessing job
+that would see its input files silently rewritten the moment you switched
+branches under it.
+
+`git worktree` lets you check out a *second* branch in a separate directory
+backed by the same repository. Each worktree has its own working tree and
+its own `HEAD`; all worktrees share the same object database and refs.
+Branching stays cheap, and switching becomes optional rather than
+mandatory.
+
+**Instructions:**
+
+```bash
+# Start on your busy feature branch — pretend an experiment is "running" here.
+git switch feature/batch-inference
+
+# Create a second worktree at ../ml-review, checked out to main.
+# Git creates the directory; it must not already exist.
+git worktree add ../ml-review main
+
+# `../ml-review` is now a full working directory on main. The worktree you
+# were in is unchanged — same branch, same files, same uncommitted work.
+ls ../ml-review
+git branch --show-current          # still feature/batch-inference
+
+# Jump into the second worktree to review code on main.
+cd ../ml-review
+git branch --show-current          # main
+git log --oneline -3
+
+# Return to the feature worktree. Nothing moved while you were away.
+cd -
+git status
+
+# See every worktree linked to this repository:
+git worktree list
+# Example output (paths and SHAs will differ):
+#   /path/to/ml-inference-api   abc1234 [feature/batch-inference]
+#   /path/to/ml-review          def5678 [main]
+
+# Create a worktree on a brand new branch in one step with -b:
+git worktree add -b feature/quick-fix ../ml-fix main
+# Equivalent to the two-step form:
+#   git branch feature/quick-fix main
+#   git worktree add ../ml-fix feature/quick-fix
+
+# When you're done with the review worktree, remove it. The branch stays
+# in the repo — only the directory and Git's worktree metadata are removed.
+git worktree remove ../ml-review
+
+# If you moved or deleted a worktree directory with plain `rm -rf` or `mv`
+# (instead of `git worktree remove`), Git still remembers it. Clean up the
+# stale metadata with:
+git worktree prune
+```
+
+**Why this matters for ML work:**
+
+- **Don't interrupt training.** A training run reads from the files on disk
+  in your worktree. `git switch` would rewrite those files mid-epoch. A
+  second worktree lets you review a PR, grab a config from `main`, or ship
+  a hotfix while epoch 42 is still running in the first worktree.
+- **Parallel experiments without stashing.** Task 6.2 stashed uncommitted
+  work to make switching safe; a second worktree lets you leave the
+  uncommitted work exactly where it is and open a *separate* workspace for
+  the other branch.
+- **Clean side-by-side benchmarks.** To compare `main` against
+  `experiment/onnx-runtime`, check both out at once in separate directories
+  and run the same benchmark script against each — no checkout between
+  runs, no doubt about which code produced which number.
+
+**Rules Git enforces:**
+
+- A branch can be checked out in **only one worktree at a time.** Trying to
+  `git worktree add ../x main` while `main` is already checked out
+  elsewhere fails with `fatal: 'main' is already used by worktree at <path>`.
+  Use `-b <new-branch>` to create a fresh branch for the second worktree,
+  or `--detach` to check out a commit without naming a branch.
+- The target directory must not exist yet — Git creates it as part of the
+  `add`. Point at a sibling path (e.g. `../ml-review`), not somewhere
+  nested inside the current worktree.
+- Worktrees share refs. A commit, branch rename, or branch deletion done in
+  one worktree is immediately visible in every other worktree against the
+  same repository, because `.git/refs/` is shared (see Task 7.7).
+
+**Checkpoint:**
+
+- Run `git worktree list` from either worktree. Do you see both entries?
+  Which branch is each one on?
+- From the second worktree, run `git branch`. Is the branch list the same
+  as from the primary worktree? Why? (Hint: branches live in refs, and
+  Task 7.7 showed those are shared across worktrees.)
+- Try `git worktree add ../ml-review-2 main` while `main` is already
+  checked out in another worktree. What error does Git print, and what
+  problem is it protecting you from?
+
+> Full reference: `git help worktree`. The `worktree` command was
+> introduced in Git 2.5 and is part of every modern Git install.
+
+---
+
 ## Validation
 
 ### Validate Your Branch Work
@@ -2070,6 +2177,7 @@ Congratulations! You've completed Exercise 03. You learned:
 - ✅ Handling uncommitted changes when switching
 - ✅ Complete feature development workflow
 - ✅ Branches as pointers (what a branch really is on disk)
+- ✅ Checking out two branches at once with `git worktree`
 
 ### Key Commands
 
@@ -2095,6 +2203,9 @@ git log --left-right A...B       # Commits unique to each side, labelled
 git show <ref>:<path>            # View a file at another ref (no files touched)
 git restore --source=<ref> -- <path>  # Copy one file from another ref into worktree
 git rev-parse <ref>              # Print the SHA a branch/ref points at
+git worktree add <path> <branch> # Check out <branch> in a second directory
+git worktree list                # List every worktree for this repo
+git worktree remove <path>       # Remove a worktree (branch stays)
 git stash                        # Save uncommitted work
 ```
 
