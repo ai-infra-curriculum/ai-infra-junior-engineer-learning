@@ -1510,6 +1510,84 @@ git status
 
 ---
 
+### Task 5.5: Trace Who Changed a Line with `git blame`
+
+`git log` tells you how the project evolved over time. `git blame` answers
+the inverse question: for a specific line in a specific file, which commit
+introduced it and who authored it? When you inherit a codebase — the normal
+junior-engineer onboarding scenario — this is the command that replaces
+guessing with evidence.
+
+**Instructions:**
+
+```bash
+# Annotate every line in classifier.py with its commit, author, and date
+git blame src/models/classifier.py
+
+# Limit the output to a specific line range (lines 20 through 35)
+git blame -L 20,35 src/models/classifier.py
+
+# Use the short date format for scannable output
+git blame --date=short src/models/classifier.py
+
+# Ignore whitespace-only changes so a reformatter doesn't rewrite every author
+git blame -w src/models/classifier.py
+```
+
+**How to read the output:**
+
+```text
+abc1234 (Your Name 2026-01-15 10:30:00 +0000  42) def predict(self, image):
+```
+
+The fields in order:
+
+- Commit hash — the commit that last touched the line
+- Author name
+- Author date (when the author wrote the commit, not when it was pushed)
+- Line number in the current file
+- Line content
+
+**From blame to the full story:**
+
+Once `git blame` points you at a hash, follow that hash out to the commit it
+names — and sometimes to its parent, if the real context lives one commit
+earlier.
+
+```bash
+# Show the whole commit (message, diff, metadata)
+git show abc1234
+
+# Show the commit immediately before it — useful when the blamed commit
+# only touched this line incidentally
+git show abc1234^
+
+# Walk the full history of just this file, including before renames
+git log --follow -- src/models/classifier.py
+```
+
+The `--follow` flag tells `git log` to keep tracing a file across renames.
+Without it, `git log -- src/models/classifier.py` stops as soon as that
+path didn't exist, even if the same content lived at a different path in an
+earlier commit.
+
+**Checkpoint Questions:**
+
+- Run `git blame src/api/app.py`. Which of your earlier commits introduced
+  the `/predict` endpoint? Copy the hash and run `git show <hash>` — does
+  the commit message explain *why* the endpoint was added?
+- Why does `git blame -w` matter after a teammate runs Black (or any other
+  formatter) across the whole codebase? Think about what would otherwise
+  get re-attributed to the formatting commit.
+- When would `git log --follow -- <path>` show you commits that
+  `git log -- <path>` would miss? (Hint: it's about renames.)
+- `git blame` only tells you the *last* commit that touched each line. If a
+  line was added, deleted, then added again, which commit is shown? How
+  might you dig back further? (See `git log -S "<exact text>"` in Exercise
+  02 for the companion technique.)
+
+---
+
 ## Part 6: Viewing Differences
 
 ### Task 6.1: Make Changes and Compare
@@ -2122,6 +2200,9 @@ git restore                 # Discard or unstage changes
 git ls-files                # List every file Git is tracking
 git check-ignore -v <path>  # Show which .gitignore rule matched a path
 git status --ignored        # Include ignored files in status output
+git blame <file>            # Annotate each line with the commit that last changed it
+git blame -L <a>,<b> <file> # Blame only a specific line range
+git log --follow -- <path>  # Trace a file's history across renames
 ```
 
 ### Next Steps
