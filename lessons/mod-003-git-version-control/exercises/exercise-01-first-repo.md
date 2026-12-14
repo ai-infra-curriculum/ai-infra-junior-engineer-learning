@@ -19,6 +19,7 @@ By completing this exercise, you will:
 - Make atomic, well-documented commits
 - Understand the three-state Git workflow in practice
 - Use `git status` and `git diff` effectively
+- Rename and remove tracked files with `git mv` and `git rm`
 - Write professional commit messages
 
 ## Scenario
@@ -1588,6 +1589,122 @@ earlier commit.
 
 ---
 
+### Task 5.6: Rename and Remove Tracked Files with `git mv` and `git rm`
+
+Once a file is tracked, you shouldn't manage it with plain shell `mv` and
+`rm`. Those commands change the working tree without touching the index, so
+Git ends up with a deleted path plus an untracked path and you still have to
+run `git add` and `git rm` to make the staging area match. The porcelain
+commands `git mv` and `git rm` do both halves in one step: they change the
+working tree AND stage the result, which is what you want almost every time.
+
+**Set up a file to practice on:**
+
+```bash
+# Create a short-lived module you'll rename and then remove
+cat > src/utils/metrics.py << 'EOF'
+"""Placeholder metrics module — to be renamed to telemetry in a moment."""
+EOF
+
+git add src/utils/metrics.py
+git commit -m "Add placeholder metrics module"
+```
+
+**Rename with `git mv`:**
+
+```bash
+git mv src/utils/metrics.py src/utils/telemetry.py
+
+git status
+# Expected output includes:
+#   renamed: src/utils/metrics.py -> src/utils/telemetry.py
+```
+
+`git mv A B` is defined in the docs as being equivalent to running
+`mv A B && git rm A && git add B`, but with two safety nets: it fails if `A`
+isn't tracked or if `B` already exists, and it stages both halves atomically
+so you can't forget one. Git itself doesn't store a "rename" operation in a
+commit — every commit is just a snapshot of the tree. The "renamed:" label
+in `git status` comes from Git's rename *detection*, which compares content
+similarity between the deleted and added paths. Because `git mv` leaves the
+content identical, detection almost always succeeds.
+
+Commit the rename:
+
+```bash
+git commit -m "Rename metrics module to telemetry"
+
+# Walk the file's history across the rename (requires --follow)
+git log --follow -- src/utils/telemetry.py
+```
+
+**Remove with `git rm`:**
+
+```bash
+# Delete the file from the working tree and stage the deletion in one step
+git rm src/utils/telemetry.py
+
+git status
+# Expected: "deleted: src/utils/telemetry.py" under "Changes to be committed"
+
+git commit -m "Remove placeholder telemetry module"
+```
+
+If you had instead run shell `rm src/utils/telemetry.py`, `git status` would
+show the deletion as **unstaged** and you'd still need `git add -u` (or
+`git rm`) to stage it before committing.
+
+**Untrack a file without deleting it — `git rm --cached`:**
+
+Sometimes a file was committed earlier and now belongs in `.gitignore`
+(because `.gitignore` only applies to UNTRACKED files — once Git tracks a
+path, ignore rules for it are silently skipped). You want Git to stop
+tracking the file but keep the working copy on disk.
+
+```bash
+# Create a file, track it, then commit so it's in history
+echo "NOTES_FOR_ME=local" > scratch.env
+git add scratch.env
+git commit -m "Temporarily track scratch.env"
+
+# Decide it shouldn't have been tracked. Untrack without deleting:
+git rm --cached scratch.env
+
+ls scratch.env          # File is still on disk
+git status              # Shows "deleted: scratch.env" staged
+
+git commit -m "Stop tracking scratch.env"
+
+# Add a rule so it doesn't get re-added by `git add .` later
+echo "scratch.env" >> .gitignore
+git add .gitignore
+git commit -m "Ignore scratch.env"
+
+# Confirm the ignore rule now applies
+git check-ignore -v scratch.env
+```
+
+This is the same recipe the Troubleshooting section uses for "a file in
+.gitignore still shows up in git status." The fix is to untrack the file
+once; from then on the `.gitignore` rule takes over.
+
+**Checkpoint Questions:**
+
+- Why does `git mv old new` produce a tidy "renamed:" line in `git status`
+  while `mv old new` followed by `git add new` tends to show "deleted old"
+  and "new file: new" as two unrelated entries? Which one survives
+  `git log --follow`?
+- If you delete a tracked file with the shell's `rm` instead of `git rm`,
+  what does `git status` show, and what single command stages every pending
+  deletion in the working tree at once? (Hint: `git add -u`.)
+- When would you reach for `git rm --cached` instead of `git rm`? Give one
+  realistic example from an ML project.
+- What happens if you try `git mv src/utils/metrics.py src/utils/missing.py`
+  when `src/utils/metrics.py` isn't tracked? Try it and read the error
+  message — it tells you exactly what Git is checking for.
+
+---
+
 ## Part 6: Viewing Differences
 
 ### Task 6.1: Make Changes and Compare
@@ -2203,6 +2320,9 @@ git status --ignored        # Include ignored files in status output
 git blame <file>            # Annotate each line with the commit that last changed it
 git blame -L <a>,<b> <file> # Blame only a specific line range
 git log --follow -- <path>  # Trace a file's history across renames
+git mv <old> <new>          # Rename or move a tracked file (stages both halves)
+git rm <file>               # Delete a tracked file and stage the removal
+git rm --cached <file>      # Untrack a file without deleting the working copy
 ```
 
 ### Next Steps
