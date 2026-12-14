@@ -1906,6 +1906,116 @@ git worktree prune
 
 ---
 
+### Task 7.9: Filter and Sort Branches When You Have a Lot of Them
+
+Plain `git branch` lists every local ref, alphabetically, with no dates and
+no way to narrow down. That is fine for the handful of branches in this
+exercise, and painful once a real ML repository has dozens of them —
+`experiment/quantization`, `experiment/tensorrt`, `experiment/distill-v1`,
+`experiment/distill-v2`, and twenty more from the last quarter's ablations.
+`git branch` has pattern matching, sort keys, and a sibling command
+(`git for-each-ref`) that answer the questions that matter in triage: *which
+branches are old, which were merged weeks ago and can be cleaned up, which
+ones match a given prefix?*
+
+**Instructions:**
+
+```bash
+# Start from a known branch.
+git switch main
+
+# --- Glob filter: show only branches whose name matches a pattern ---
+# The pattern is a shell-style glob and supports *, ?, and character classes.
+git branch --list 'feature/*'
+git branch --list 'experiment/*'
+git branch --list '*prometheus*'      # match anywhere in the name
+
+# --- Sort by most-recently-updated branch first ---
+# Keys come from `git for-each-ref` fields. `committerdate` is the commit
+# date of the branch tip. Prefix with `-` for descending order.
+git branch --sort=-committerdate
+git branch --sort=committerdate       # oldest first — surface stale work
+
+# Combine filters and sorts to answer real questions.
+
+# "Which experiment branches have I touched most recently?"
+git branch --list 'experiment/*' --sort=-committerdate
+
+# "Which merged branches have been sitting in main the longest?"
+# These are the safest cleanup candidates.
+git branch --merged main --sort=committerdate
+
+# "Which unmerged branches look stale and might be abandoned work?"
+git branch --no-merged main --sort=committerdate
+
+# --- Richer output with git for-each-ref ---
+# `git branch` is a convenience wrapper over `git for-each-ref`. Go to the
+# underlying command when you want fields that `git branch` won't print —
+# committer date, author name, upstream, ahead/behind, anything else.
+git for-each-ref \
+    --sort=-committerdate \
+    --format='%(committerdate:short) %(refname:short) [%(authorname)]' \
+    refs/heads/
+
+# Only experiment branches, with the same date-and-author annotation:
+git for-each-ref \
+    --sort=-committerdate \
+    --format='%(committerdate:short) %(refname:short) [%(authorname)]' \
+    'refs/heads/experiment/*'
+
+# --- Multi-column display for crowded branch lists ---
+# Avoids scrolling through a vertical list when `git branch` returns dozens.
+git branch --column
+```
+
+**Why this matters for ML work:**
+
+- **Experiment branches proliferate.** `experiment/quantization`,
+  `experiment/tensorrt`, `experiment/distill-v1`, `experiment/distill-v2`…
+  By quarter two, `git branch` is noise. `git branch --list 'experiment/*'
+  --sort=-committerdate` turns it back into signal: current experiments on
+  top, abandoned ones at the bottom.
+- **Safe cleanup, prioritized.** Challenge 1 at the bottom of this exercise
+  deletes all merged branches in one go. In a real repository you usually
+  want to review before deleting, and the oldest merged branches are the
+  obviously-safe starting point. `git branch --merged main
+  --sort=committerdate` surfaces them in exactly that order.
+- **Triage without opening a UI.** `git for-each-ref` with a custom format
+  gives you dates, authors, and names in one line each — enough to decide
+  what to keep, archive, or delete, without switching to GitHub.
+
+**Available sort keys (common ones):**
+
+| Key                 | Meaning                                              |
+|---------------------|------------------------------------------------------|
+| `committerdate`     | Commit date of the branch tip                        |
+| `authordate`        | Author date of the branch tip                        |
+| `refname`           | The branch name itself (default when `--sort` unset) |
+| `objectname`        | The SHA of the branch tip                            |
+| `upstream:trackshort` | `>` / `<` / `=` for ahead / behind / in sync      |
+
+Prefix with `-` to reverse (e.g. `--sort=-committerdate` → newest first).
+`git for-each-ref` accepts the same keys and many more; see
+`git help for-each-ref` under the "FIELD NAMES" section.
+
+**Checkpoint:**
+
+- Run `git branch --sort=-committerdate`. Which of your branches moved most
+  recently? Does the order match your mental model of which branches you've
+  been working on?
+- Run `git branch --merged main --sort=committerdate` and
+  `git branch --no-merged main --sort=committerdate`. For each list, which
+  branch would you consider deleting first, and why?
+- Compare the output of `git branch --list 'experiment/*'` to
+  `git for-each-ref --sort=-committerdate --format='%(committerdate:short)
+  %(refname:short)' 'refs/heads/experiment/*'`. What does the second
+  command tell you that the first doesn't?
+
+> Full reference: `git help branch` (sort keys and `--list` patterns) and
+> `git help for-each-ref` (full field list and format syntax).
+
+---
+
 ## Validation
 
 ### Validate Your Branch Work
@@ -2178,6 +2288,7 @@ Congratulations! You've completed Exercise 03. You learned:
 - ✅ Complete feature development workflow
 - ✅ Branches as pointers (what a branch really is on disk)
 - ✅ Checking out two branches at once with `git worktree`
+- ✅ Filtering and sorting branches at scale with `--list`, `--sort`, and `git for-each-ref`
 
 ### Key Commands
 
@@ -2206,6 +2317,10 @@ git rev-parse <ref>              # Print the SHA a branch/ref points at
 git worktree add <path> <branch> # Check out <branch> in a second directory
 git worktree list                # List every worktree for this repo
 git worktree remove <path>       # Remove a worktree (branch stays)
+git branch --list '<pattern>'    # Filter branches by glob (e.g. 'feature/*')
+git branch --sort=-committerdate # Sort branches, most recently updated first
+git for-each-ref --sort=-committerdate --format='%(committerdate:short) %(refname:short)' refs/heads/
+                                 # Custom branch listing with dates and other fields
 git stash                        # Save uncommitted work
 ```
 
