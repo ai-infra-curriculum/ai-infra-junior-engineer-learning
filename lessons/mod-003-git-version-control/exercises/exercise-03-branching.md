@@ -2016,6 +2016,138 @@ Prefix with `-` to reverse (e.g. `--sort=-committerdate` → newest first).
 
 ---
 
+### Task 7.10: Start a Separate History with an Orphan Branch
+
+Every branch you've created so far shares a history with every other branch
+in this exercise — they all trace back through some merge-base to the same
+root commit. That's the default, and it's what you want for feature work
+that will eventually merge back into `main`. For a small set of ML use
+cases, though, you want the opposite: a branch that is *completely
+disconnected*, a parallel line of history with no shared ancestor at all.
+
+The canonical examples are the GitHub Pages `gh-pages` convention (a docs
+site tracked in the same repository but not in `main`'s history) and the
+"artifacts" pattern — tracking exported models, evaluation reports, or
+benchmark CSVs on a side branch so those files never clutter `main`'s log.
+
+The flag is `--orphan`, and — awkwardly — it behaves differently between
+`git switch` and `git checkout`. This task covers both so you aren't
+surprised later when the files on disk aren't what you expected.
+
+**Instructions:**
+
+```bash
+# Start somewhere known.
+git switch main
+git status
+
+# --- Create a truly empty orphan branch with git switch --orphan ---
+# The branch is "unborn" (no commits yet). The index and working tree are
+# cleared — every tracked file is removed from disk. Untracked files stay.
+git switch --orphan docs/site
+
+# Prove it: no commits, HEAD unborn on the new branch.
+git status
+git log --oneline 2>&1 || true
+# fatal: your current branch 'docs/site' does not have any commits yet
+
+# Make the root commit of this disconnected history.
+echo "# Docs Site" > README.md
+git add README.md
+git commit -m "docs(site): initial empty docs branch"
+
+# The commit has NO parent — it is a root commit.
+git log --oneline
+git cat-file -p HEAD | head -3
+# tree ...
+# author ...
+# committer ...
+# Notice: no `parent` line. A normal commit has one; a root commit has none.
+
+# Confirm the two branches share no common history.
+git merge-base main docs/site ; echo "exit=$?"
+# Prints nothing and exits non-zero: the two branches have no merge-base.
+```
+
+**`git switch --orphan` vs. `git checkout --orphan` — not interchangeable:**
+
+```bash
+# Go back to main so the demo has files to carry over.
+git switch main
+
+# `git checkout --orphan` ALSO creates an unborn branch, but it does NOT
+# clear the working tree. The files from the current branch stay in place
+# and are staged as if you had `git add .`-ed them. The first commit on
+# this orphan would include every one of them as a fresh root.
+git checkout --orphan demo/orphan-with-files
+git status                      # all current files staged
+
+# Unstage without deleting on disk if you don't actually want them in the
+# first commit of the new history:
+git rm -rf --cached . > /dev/null
+# (Use `git rm -rf .` instead if you want them removed from disk too.)
+
+# Back to a clean state — switch away, then force-delete the unused branch.
+git switch main
+git branch -D demo/orphan-with-files
+```
+
+The split, in one sentence: `git switch --orphan` gives you a blank slate;
+`git checkout --orphan` gives you a copy of the current branch's files
+staged as a *new* root. Pick based on whether the new history should start
+from nothing or inherit the current state.
+
+**Why this matters for ML work:**
+
+- **Docs site in the same repo.** A `gh-pages`-style documentation branch
+  lives alongside `main` but has its own history — model code and
+  generated HTML don't share commits. `git switch --orphan gh-pages` is
+  how most tutorials bootstrap that convention.
+- **Artifact and benchmark branches.** Some teams track generated outputs
+  — evaluation reports, exported ONNX models, benchmark CSVs — on a side
+  branch that is intentionally disconnected from `main`, so artifacts
+  never show up in `git log main` and never make `main`'s diffs noisier
+  than the source changes warrant.
+- **Clean-slate rewrites.** When you're restarting a prototype that shares
+  nothing meaningful with the current `main`, an orphan branch lets you
+  commit the new direction without a cosmetic "big bang" commit that lies
+  about its lineage.
+
+**When NOT to reach for `--orphan`:**
+
+Orphan branches have no shared ancestor with `main`, so merging one back
+requires `git merge --allow-unrelated-histories` — Git refuses a normal
+merge by default to protect you from accidentally stapling two unrelated
+projects together. If the goal is normal integration into `main`, use a
+regular feature branch. Orphans are for histories that will never merge.
+
+**Checkpoint:**
+
+- Right after `git switch --orphan docs/site` (before you commit anything),
+  run `git log --oneline`. What does Git print, and why? What specifically
+  has to happen before `git log` on this branch shows anything?
+- Run `git merge-base main docs/site` once the orphan has at least one
+  commit. What's the exit code, and what output does it produce? Explain
+  in terms of what "merge-base" actually means.
+- Describe in one sentence what would change if you had used
+  `git checkout --orphan docs/site` instead. Which flag matches the empty-
+  slate pattern you want for a `gh-pages`-style docs branch?
+
+**Cleanup:**
+
+```bash
+git switch main
+# The root commit of docs/site is not reachable from main, so `git branch
+# -d` would refuse. Use -D to force-delete this disconnected branch.
+git branch -D docs/site
+```
+
+> Full reference: `git help switch` and `git help checkout`, both under
+> the `--orphan` entry — the two commands' different working-tree
+> behavior is documented there.
+
+---
+
 ## Validation
 
 ### Validate Your Branch Work
@@ -2289,6 +2421,7 @@ Congratulations! You've completed Exercise 03. You learned:
 - ✅ Branches as pointers (what a branch really is on disk)
 - ✅ Checking out two branches at once with `git worktree`
 - ✅ Filtering and sorting branches at scale with `--list`, `--sort`, and `git for-each-ref`
+- ✅ Starting a separate history with `git switch --orphan` (and the difference from `git checkout --orphan`)
 
 ### Key Commands
 
@@ -2321,6 +2454,9 @@ git branch --list '<pattern>'    # Filter branches by glob (e.g. 'feature/*')
 git branch --sort=-committerdate # Sort branches, most recently updated first
 git for-each-ref --sort=-committerdate --format='%(committerdate:short) %(refname:short)' refs/heads/
                                  # Custom branch listing with dates and other fields
+git switch --orphan <name>       # Start a disconnected history (empty worktree)
+git checkout --orphan <name>     # Start a disconnected history (keep current files staged)
+git merge-base <A> <B>           # Common ancestor of two refs (silent exit=1 if none)
 git stash                        # Save uncommitted work
 ```
 
