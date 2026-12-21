@@ -20,6 +20,7 @@ By completing this exercise, you will:
 - Understand the three-state Git workflow in practice
 - Use `git status` and `git diff` effectively
 - Rename and remove tracked files with `git mv` and `git rm`
+- Inspect the `.git` directory and read Git objects directly
 - Write professional commit messages
 
 ## Scenario
@@ -1705,6 +1706,164 @@ once; from then on the `.gitignore` rule takes over.
 
 ---
 
+### Task 5.7: Peek Inside the `.git` Directory
+
+Task 1.2 asked a checkpoint question that this exercise never actually
+answered: *"What does the `.git` directory contain?"* Now that you have
+several commits, a reflog, a rename, and an untracked-then-removed file in
+history, the directory is populated enough to be worth touring. The payoff
+is a concrete mental model — once you can point at a file on disk that
+represents the staging area, "the three states" stops being a slide and
+starts being something you can `ls`.
+
+**Important:** everything under `.git/` is Git's private storage. Read it
+freely, but do not edit it by hand. The commands below only inspect.
+
+**Step 1: Tour the top level**
+
+```bash
+# From the project root
+ls -la .git/
+```
+
+The entries you'll see most often, and what each one is for:
+
+```text
+HEAD          # Tiny text file naming the current branch
+config        # Repository-local configuration (what `git config --local` writes)
+description   # Only used by gitweb; harmless if you ignore it
+index         # The staging area (binary — do not open in an editor)
+hooks/        # Sample commit/push hooks (disabled unless renamed)
+info/         # Per-repo excludes live in info/exclude
+logs/         # Reflog — one line per ref movement
+objects/      # Content-addressed object store (blobs, trees, commits)
+refs/         # Named pointers (branches, tags)
+```
+
+The Pro Git book's chapter 10, "Git Internals," walks through each of
+these in depth; the files above are the ones you'll touch day-to-day.
+
+**Step 2: Read the simple pointer files**
+
+```bash
+# HEAD is just a tiny text file that names the current branch
+cat .git/HEAD
+# Expected: ref: refs/heads/main
+
+# That branch ref is itself a tiny text file containing the current commit SHA
+cat .git/refs/heads/main
+
+# ...which matches the hash git log --oneline shows for the latest commit
+git log -1 --oneline
+```
+
+You rarely need to read these files directly — `git rev-parse` resolves
+any ref to its full SHA without reaching into the filesystem:
+
+```bash
+git rev-parse HEAD
+git rev-parse refs/heads/main
+git rev-parse main   # short form — Git searches refs/heads/, refs/tags/, etc.
+```
+
+**Step 3: Read an object with `git cat-file`**
+
+Every commit, tree, and file version is stored as an **object** inside
+`.git/objects/`, named by the SHA-1 hash of its content. `git cat-file`
+is the official plumbing command for inspecting them.
+
+```bash
+# What type of object does HEAD resolve to? (commit, tree, blob, or tag)
+git cat-file -t HEAD
+
+# Pretty-print HEAD as a commit
+git cat-file -p HEAD
+```
+
+The commit prints something like:
+
+```text
+tree abc123def456...
+parent 789ghi012jkl...
+author Your Name <you@example.com> 1734720000 +0000
+committer Your Name <you@example.com> 1734720000 +0000
+
+Initial project structure
+```
+
+Notice the commit object itself is tiny — it names a `tree` (the snapshot
+of the working directory at commit time) and a `parent` commit. Follow
+the `tree` SHA to see the directory listing:
+
+```bash
+# Pretty-print the tree the current commit points at
+git cat-file -p HEAD^{tree}
+```
+
+Each entry under that tree is either another tree (a subdirectory) or a
+blob (a file). Pick any blob SHA from the output and pretty-print it —
+you'll see the file content exactly as it was in that commit:
+
+```bash
+git cat-file -p <blob-sha>
+```
+
+That's the whole storage model: commits point to trees, trees point to
+blobs and other trees, and every object is addressed by the SHA of its
+content.
+
+**Step 4: Look at the reflog on disk**
+
+```bash
+# Human-readable view of every ref movement
+git reflog
+
+# Same data, raw, from the file Git writes to
+cat .git/logs/HEAD
+```
+
+Each line is one ref movement: old SHA, new SHA, who, when, and which
+command caused it. This is the file `git reflog` reads from, and it's
+what Exercise 07's recovery techniques depend on — "lost" commits are
+rarely gone; they're waiting here until Git's garbage collector prunes
+unreachable objects.
+
+**Step 5: Prove the staging area is a file**
+
+The index is **not** a text file, but you can prove it exists and that
+`git add` writes to it:
+
+```bash
+# Metadata only — do not try to cat the binary contents
+ls -l .git/index
+
+# git ls-files --stage prints a readable view of the same data
+git ls-files --stage | head
+```
+
+Columns are: mode, blob SHA, stage number, path. When you run
+`git add foo.py`, Git stores a new blob under `.git/objects/` for the
+file's content and updates `.git/index` to point at that blob. A commit
+then captures the current index as a new tree.
+
+**Checkpoint Questions:**
+
+- Open `.git/config` with `cat .git/config`. Which of the settings you
+  made in Task 1.3 ended up here, and which ones are in `~/.gitconfig`
+  instead? Why does Git split them that way?
+- Run `git cat-file -p HEAD^{tree}` and follow one of the subtree SHAs
+  with another `git cat-file -p`. Does the tree structure Git stores
+  match the directory layout you see with `tree -L 2`?
+- Which of the three Git states (working directory, staging area,
+  repository) would survive if you ran `rm -rf .git/`? Which ones would
+  be lost, and could you recover them from anywhere else?
+- `git rev-parse HEAD` and `cat .git/refs/heads/main` print the same
+  SHA today. Can you think of a situation where they would print
+  *different* values? (Hint: what does `cat .git/HEAD` show after you
+  `git checkout <some-commit-sha>` directly?)
+
+---
+
 ## Part 6: Viewing Differences
 
 ### Task 6.1: Make Changes and Compare
@@ -2323,6 +2482,10 @@ git log --follow -- <path>  # Trace a file's history across renames
 git mv <old> <new>          # Rename or move a tracked file (stages both halves)
 git rm <file>               # Delete a tracked file and stage the removal
 git rm --cached <file>      # Untrack a file without deleting the working copy
+git rev-parse <ref>         # Resolve a ref (HEAD, main, tag) to its full SHA
+git cat-file -t <ref>       # Print the type of an object (commit, tree, blob, tag)
+git cat-file -p <ref>       # Pretty-print the contents of any Git object
+git ls-files --stage        # Show the staging area (index) in a readable form
 ```
 
 ### Next Steps
