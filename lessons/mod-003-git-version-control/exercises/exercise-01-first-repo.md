@@ -21,6 +21,7 @@ By completing this exercise, you will:
 - Use `git status` and `git diff` effectively
 - Rename and remove tracked files with `git mv` and `git rm`
 - Inspect the `.git` directory and read Git objects directly
+- Layer ignore rules across the project `.gitignore`, `.git/info/exclude`, and the user-wide excludes file
 - Write professional commit messages
 
 ## Scenario
@@ -2171,6 +2172,164 @@ rm -rf models/resnet50.pth data/test.csv
 
 ---
 
+### Task 7.3: Layer `.gitignore` Rules Across Repo, Local, and User Scopes
+
+Task 2.2 wrote a single `.gitignore` committed to the repo. Task 7.2 debugged
+one matching rule with `git check-ignore -v`. In practice Git reads ignore
+patterns from **three separate sources**, and when they disagree a precedence
+order decides which rule wins. Getting this wrong is why "my `.gitignore`
+rule isn't working" is one of the most common Git support questions — the
+pattern you expect to fire is quietly being overridden by another source, or
+the file was already tracked before the rule existed.
+
+**The three sources (from `gitignore(5)`):**
+
+- `.gitignore` files **inside the working tree** — committed, shared with
+  the whole team. Patterns in deeper directories override patterns in
+  shallower directories for paths under them.
+- `$GIT_DIR/info/exclude` (i.e. `.git/info/exclude`) — per-repo, **not
+  committed**. Use for files that are noise on *your* clone only (scratch
+  notes, personal scripts, editor state specific to this checkout).
+- The user-wide file named by `core.excludesFile` — one path configured in
+  `~/.gitconfig`, applied to every repo on your machine. Use for OS and
+  editor droppings (`.DS_Store`, `*.swp`, `.idea/`).
+
+From `gitignore(5)`, the full precedence order, highest to lowest, is:
+command-line pathspecs → `.gitignore` in the file's own directory or a
+parent (deeper wins) → `.git/info/exclude` → the file named by
+`core.excludesFile`. Within a single file, the **last matching pattern
+decides the outcome** — this is how negation re-includes work.
+
+**Step 1: Add a personal rule via `.git/info/exclude`**
+
+```bash
+# Create a scratch file that only matters on your machine
+echo "// local debug notes" > NOTES.md
+git status     # NOTES.md shows up as untracked
+
+# Tell this clone of Git to ignore it, without touching the committed .gitignore
+echo "NOTES.md" >> .git/info/exclude
+
+git status     # NOTES.md is no longer listed
+git check-ignore -v NOTES.md
+# Expected: .git/info/exclude:<n>:NOTES.md    NOTES.md
+```
+
+Because `.git/info/exclude` lives under `.git/`, it is never pushed — the
+pattern is visible only in your local clone. The committed `.gitignore` is
+unchanged, so your teammate's `git status` would still show `NOTES.md` if
+they created the same file.
+
+**Step 2: Add a user-wide rule via `core.excludesFile`**
+
+```bash
+# Create a user-wide ignore file (the lecture uses ~/.gitignore_global;
+# Git's XDG default when core.excludesFile is unset is ~/.config/git/ignore)
+echo ".DS_Store" >> ~/.gitignore_global
+echo "*.swp"     >> ~/.gitignore_global
+
+# Point Git at it (once, globally)
+git config --global core.excludesFile ~/.gitignore_global
+
+# Prove the rule is active in this repo
+touch .DS_Store
+git check-ignore -v .DS_Store
+# Expected: /home/you/.gitignore_global:1:.DS_Store    .DS_Store
+```
+
+`git check-ignore -v` always names the **source file and line** of the
+rule that decided the outcome, so when a pattern is firing (or failing to
+fire) you can tell at a glance which of the three sources is responsible.
+
+**Step 3: Practice negation — and discover the parent-directory gotcha**
+
+The committed `.gitignore` from Task 2.2 already contains a negation
+pattern:
+
+```gitignore
+*.json
+!configs/*.json
+```
+
+The leading `!` re-includes a path that an earlier rule excluded. Confirm
+the effect:
+
+```bash
+touch configs/overrides.json                 # Inside configs/
+touch src/scratch.json                       # Outside configs/
+
+git status --short
+# Expected: ?? configs/overrides.json   (visible to Git — not ignored)
+# src/scratch.json does NOT appear       (ignored by *.json)
+
+git check-ignore -v src/scratch.json
+# Expected: .gitignore:<n>:*.json    src/scratch.json
+```
+
+Now try to re-include a file inside a directory that is itself ignored:
+
+```bash
+mkdir -p build
+echo "build/"              >> .gitignore
+echo "keep me"             >  build/IMPORTANT.txt
+echo "!build/IMPORTANT.txt" >> .gitignore
+
+git check-ignore -v build/IMPORTANT.txt
+# Still ignored — the parent directory 'build/' matched first.
+```
+
+From `gitignore(5)`: *"It is not possible to re-include a file if a parent
+directory of that file is excluded."* Git stops recursing into an ignored
+directory, so a negation for something inside it never gets evaluated. If
+you need to keep one file inside an otherwise-ignored directory, ignore
+the **contents** of the directory instead of the directory itself:
+
+```gitignore
+# Instead of:
+# build/
+# !build/IMPORTANT.txt
+
+# Write:
+build/*
+!build/IMPORTANT.txt
+```
+
+With `build/*`, Git still walks into `build/` (the directory is not
+itself ignored), sees `IMPORTANT.txt`, matches it against `build/*`, and
+then the later `!build/IMPORTANT.txt` rule re-includes it.
+
+**Clean up before moving on:**
+
+```bash
+rm -f NOTES.md .DS_Store configs/overrides.json src/scratch.json
+rm -rf build
+
+# Revert the committed .gitignore if you don't want the extra 'build/' rules
+git restore .gitignore
+
+# Remove the NOTES.md line from .git/info/exclude by hand (open the file
+# in your editor and delete that one line — the rest of the file may
+# contain Git's default sample patterns)
+```
+
+**Checkpoint Questions:**
+
+- Run `git check-ignore -v configs/default.yaml`. Is the file ignored or
+  not, and which `.gitignore` line would be responsible for the decision
+  if someone later added a blanket `*.yaml` rule?
+- If your teammate's `git status` shows `NOTES.md` as untracked but yours
+  does not, where is the rule hiding, and why can't you fix it for them
+  with a commit?
+- When does `.git/info/exclude` make sense versus just writing a
+  `.gitignore` entry and committing it? Give one ML-specific example
+  where the former is the right choice (hint: think about personal
+  scratch notebooks vs. shared project conventions).
+- Why does `build/*` with `!build/IMPORTANT.txt` work when `build/` with
+  `!build/IMPORTANT.txt` does not? What does Git check first when it walks
+  into `build/`?
+
+---
+
 ## Challenge Tasks (Optional)
 
 Ready for more? Try these additional challenges:
@@ -2455,6 +2614,7 @@ Congratulations! You've completed Exercise 01. You learned:
 - ✅ Navigate commit history
 - ✅ Stage and unstage files selectively
 - ✅ Use `git status` and `git diff` effectively
+- ✅ Layer `.gitignore` rules across the repo, local, and user-wide scopes
 
 ### Key Commands Learned
 
