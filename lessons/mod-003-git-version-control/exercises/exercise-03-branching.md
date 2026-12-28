@@ -2148,6 +2148,152 @@ git branch -D docs/site
 
 ---
 
+### Task 7.11: Explore a Commit Without a Branch Using Detached HEAD
+
+Task 7.2 created `model/v0.9.0` as a branch pinned to the commit that
+shipped. That's the right move when you'll commit onto the version — a
+hotfix, a documentation note, anything that needs a new commit. A lot of
+the time, though, you just want to *look* at the state of a commit:
+reproduce a bug report that says "this behaviour started around last
+Tuesday", compare file layouts between two released models, or run a
+benchmark script against the exact code that produced a cached number.
+Creating a branch for every one of those read-only trips clutters
+`git branch` output and leaves refs behind that nobody later knows
+whether to delete.
+
+`git switch --detach <ref>` moves `HEAD` directly onto a commit without
+any branch pointing at it. The working tree becomes exactly the files at
+that commit; you can read, inspect, and run anything; and when you
+`git switch main` to leave, Git simply moves `HEAD` back — no branch to
+clean up.
+
+The name "detached" is accurate but misleading on first read. The
+Troubleshooting section frames detached HEAD as an error state you
+accidentally wander into (via `git checkout <sha>`). `git switch --detach`
+makes it an *intentional* mode: you asked for the state, Git gave you the
+state, and the message Git prints is informational, not a warning about a
+mistake.
+
+**Instructions:**
+
+```bash
+# Start somewhere known.
+git switch main
+
+# Pick any commit you want to inspect. Grab a SHA from an earlier task:
+git log --oneline feature/batch-inference
+
+# Detach HEAD onto that commit. Substitute your own SHA.
+git switch --detach <commit-sha>
+
+# Git prints a reminder that commits here are not on any branch.
+# You are now at that commit — read, run, inspect whatever you need.
+git status
+# HEAD detached at <sha>
+git log --oneline -3
+
+# `git branch --show-current` prints an empty line in detached HEAD —
+# there is no current branch, only a current commit.
+git branch --show-current
+
+# Compare against Task 7.7: HEAD now holds a raw SHA, not `ref: refs/...`.
+cat .git/HEAD
+
+# Files on disk match the commit exactly.
+ls src/
+# src/api/batch.py is present here because this commit is on
+# feature/batch-inference, which added it.
+
+# When you're done exploring, go back to a real branch.
+git switch main
+# Git prints: "Previous HEAD position was <sha> ...". That previous
+# position is also in the reflog (see Task 7.3's `git reflog` output).
+```
+
+**Detaching onto branch tips, tags, and relative refs — not just SHAs:**
+
+```bash
+# Any ref works. Inspect the current tip of a branch without moving to it:
+git switch --detach feature/batch-inference
+git switch main
+
+# Walk backwards from a branch tip with HEAD~N:
+git switch --detach feature/batch-inference~2
+# "feature/batch-inference, two commits before the tip"
+git log --oneline -1
+git switch main
+
+# Tags work too, which is why model-version tags (v1.0.0, v0.9.0, ...)
+# pair naturally with this command — a tag plus `--detach` gets you the
+# exact shipped code with zero refs created:
+#   git switch --detach v0.9.0
+```
+
+**If you accidentally commit in detached HEAD:**
+
+Detached HEAD is read-only by convention, not by enforcement. Git will
+let you commit — but those commits are not on any branch, and the next
+`git switch <branch>` prints:
+
+```text
+Warning: you are leaving 1 commit behind, not connected to any branch:
+
+  abc1234 experiment: scratch patch
+
+If you want to keep it by creating a new branch, this may be a good time
+to do so with:
+
+ git branch <new-branch-name> abc1234
+```
+
+That message is Git's prompt: "capture these commits on a named branch
+now, or they will eventually be garbage-collected." The safer habit is to
+run `git switch -c <name>` *before* committing in a detached state — the
+same rescue-first pattern as Task 7.5 — so commits land on a branch
+immediately:
+
+```bash
+git switch --detach feature/batch-inference~2
+# Realise you actually want to patch here.
+git switch -c fix/old-batch-bug
+# Now commits go onto fix/old-batch-bug, not into detached limbo.
+```
+
+**Why this matters for ML work:**
+
+- **Reproduce a production state without creating a branch.** "Model
+  v0.9.0 shipped from commit `abc123` — run the inference script against
+  that code and confirm the bug reproduces." `git switch --detach abc123`,
+  run the script, `git switch main`. Nothing to clean up.
+- **Benchmark multiple historical commits.** Iterate over a list of SHAs,
+  `git switch --detach` each one, run the benchmark, record the result.
+  The working tree ends back on `main` and every number is tied to an
+  exact SHA, not a branch that might move later.
+- **Tags vs. branches for model versions (Task 7.2 revisited).** Use a
+  branch (`model/v0.9.0`) when you need to commit onto that version — a
+  hotfix, a note, anything that becomes a new commit. Use a tag plus
+  `git switch --detach <tag>` when you only need to read, run, or
+  reproduce. Reserve branches for versions you'll actually patch.
+
+**Checkpoint:**
+
+- Run `git switch --detach feature/batch-inference`, then
+  `git branch --show-current`. What does Git print, and why? What *is*
+  the current branch here?
+- Inside detached HEAD, run `cat .git/HEAD`. Compare against Task 7.7's
+  output when you were on a normal branch. What specifically is
+  different, and why does that difference explain the "detached" name?
+- You detach onto a commit, make one commit, then `git switch main`.
+  What does Git print, and what happens to your new commit? What single
+  command would have prevented the risk of losing it?
+
+> Full reference: `git help switch` under the `--detach` entry. Older
+> tutorials use `git checkout --detach <ref>` or bare `git checkout <sha>`
+> for the same effect — both still work, but `git switch --detach` makes
+> the intent explicit instead of looking like a typo.
+
+---
+
 ## Validation
 
 ### Validate Your Branch Work
@@ -2422,6 +2568,7 @@ Congratulations! You've completed Exercise 03. You learned:
 - ✅ Checking out two branches at once with `git worktree`
 - ✅ Filtering and sorting branches at scale with `--list`, `--sort`, and `git for-each-ref`
 - ✅ Starting a separate history with `git switch --orphan` (and the difference from `git checkout --orphan`)
+- ✅ Exploring a commit without creating a branch via `git switch --detach`
 
 ### Key Commands
 
@@ -2457,6 +2604,7 @@ git for-each-ref --sort=-committerdate --format='%(committerdate:short) %(refnam
 git switch --orphan <name>       # Start a disconnected history (empty worktree)
 git checkout --orphan <name>     # Start a disconnected history (keep current files staged)
 git merge-base <A> <B>           # Common ancestor of two refs (silent exit=1 if none)
+git switch --detach <ref>        # Move HEAD onto a commit without creating a branch
 git stash                        # Save uncommitted work
 ```
 
